@@ -9,7 +9,8 @@
 // demo and works in all major browsers without shipping a worklet file.
 
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SECONDS = 2.5;
+const CHUNK_SECONDS = 1.0; // shorter chunks = faster transcript updates
+const SILENCE_RMS = 0.008;
 
 export class AudioTapService {
   /**
@@ -109,9 +110,25 @@ export class AudioTapService {
       }
       this._buffers = [];
       this._bufferedSamples = 0;
-      this.onChunk(floatTo16kPcm16(merged, this.ctx.sampleRate));
+      const pcm = floatTo16kPcm16(merged, this.ctx.sampleRate);
+      if (!_isSilentPcm(pcm)) this.onChunk(pcm);
     }
   }
+}
+
+/** Skip near-silent chunks so we don't keep a dead Live socket busy. */
+function _isSilentPcm(arrayBuffer) {
+  const samples = new Int16Array(arrayBuffer);
+  if (!samples.length) return true;
+  let sum = 0;
+  const step = Math.max(1, Math.floor(samples.length / 256));
+  let count = 0;
+  for (let i = 0; i < samples.length; i += step) {
+    const v = samples[i] / 32768;
+    sum += v * v;
+    count++;
+  }
+  return Math.sqrt(sum / count) < SILENCE_RMS;
 }
 
 /** Downsample Float32 audio to 16 kHz and encode as little-endian PCM16. */

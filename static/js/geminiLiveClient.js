@@ -57,6 +57,8 @@ export class GeminiLiveClient {
         case "status":
           if (msg.message === "text-only-fallback") {
             this.onStatus("Text-only mode — live audio off", "warn");
+          } else if (msg.message === "gemini-reconnecting") {
+            this.onStatus("Reconnecting AI listener…", "warn");
           } else {
             this.onStatus("AI listener active", "ok");
           }
