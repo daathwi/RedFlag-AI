@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RedFlag AI</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body class="app-shell">
+  <div id="scam-banner" class="scam-banner hidden" role="alert">
+    <strong>Scam pattern detected.</strong> Hang up and call <strong>1930</strong>.
+  </div>
+
+  <a href="/" class="back-btn" aria-label="Back">←</a>
+  <div class="role-badges hidden" id="role-badges">
+    <span id="role-chip" class="pill pill-role hidden"></span>
+    <span id="role-protected" class="pill pill-ok hidden">Shield on</span>
+  </div>
+
+  <main class="app">
+    <section id="landing-view" class="screen screen-start">
+      <div class="start-stage">
+        <div class="start-canvas" aria-hidden="true">
+          <div class="shape shape-orb shape-orb--a"></div>
+          <div class="shape shape-orb shape-orb--b"></div>
+          <div class="shape shape-grid"></div>
+
+          <div class="start-visual-stack">
+            <div class="flow-diagram">
+              <div class="flow-node flow-node--you">
+                <div class="flow-circle">
+                  <div class="flow-dot"></div>
+                </div>
+                <span class="flow-caption">You</span>
+              </div>
+
+              <div class="flow-bridge">
+                <div class="flow-line">
+                  <div class="flow-pulse"></div>
+                </div>
+                <div class="flow-link-card">
+                  <div class="link-shape">
+                    <div class="link-ring"></div>
+                    <div class="link-chain">
+                      <span></span><span></span><span></span>
+                    </div>
+                  </div>
+                  <span class="flow-link-label">Share link</span>
+                </div>
+              </div>
+
+              <div class="flow-node flow-node--guest">
+                <div class="flow-circle flow-circle--plain">
+                  <div class="flow-dot flow-dot--muted"></div>
+                </div>
+                <span class="flow-caption">Guest</span>
+              </div>
+            </div>
+
+            <div class="shield-diagram">
+              <div class="shield-column">
+                <div class="shield-badge">
+                  <div class="shield-icon">
+                    <div class="shield-top"></div>
+                    <div class="shield-body"></div>
+                  </div>
+                  <div class="shield-meter">
+                    <div class="shield-meter-fill"></div>
+                  </div>
+                  <span class="shield-label">AI analyst</span>
+                  <span class="shield-private">Only you</span>
+                </div>
+              </div>
+              <div class="pattern-column">
+                <div class="pattern-bar"></div>
+                <div class="pattern-chip">CBI claim</div>
+                <div class="pattern-chip pattern-chip--alert">Digital arrest</div>
+                <div class="pattern-chip">Money demand</div>
+                <div class="pattern-chip pattern-chip--alert">Stay on call</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="start-bottom">
+        <div class="hero-block">
+          <h1 class="hero-title">Protected call</h1>
+          <p class="hero-copy">Share a link. AI listens and flags digital arrest scams — only you see the analysis.</p>
+        </div>
+        <button id="start-call-btn" type="button" class="btn btn-cta">Start call</button>
+      </div>
+    </section>
+
+    <section id="call-view" class="screen hidden">
+      <div id="workspace" class="platform workspace--loading">
+        <div class="call-pane">
+          <div class="call-hero" id="call-stage">
+            <div class="call-avatar-wrap" aria-hidden="true">
+              <span class="call-avatar-pulse"></span>
+              <div class="call-avatar">
+                <svg class="call-avatar-person" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
+                </svg>
+              </div>
+            </div>
+            <p class="call-hero-status" id="conn-status">Connecting…</p>
+            <p class="call-hero-sub">
+              <span id="status-dot" class="status-dot"></span>
+              <span id="call-status-hint">Secure room</span>
+            </p>
+          </div>
+
+          <div class="sheet" id="call-sheet">
+            <div class="list">
+              <div class="list-row">
+                <span class="list-label">Room code</span>
+                <span id="room-id" class="list-value list-value--mono" aria-live="polite"></span>
+              </div>
+              <div class="list-row list-row--stack">
+                <span class="list-label">Invite link</span>
+                <div class="share-visual" aria-hidden="true">
+                  <div class="share-visual-node"></div>
+                  <div class="share-visual-line">
+                    <div class="share-visual-pulse"></div>
+                  </div>
+                  <div class="share-visual-link">
+                    <div class="share-link-icon"></div>
+                  </div>
+                  <div class="share-visual-node share-visual-node--out"></div>
+                </div>
+                <div class="list-input-row">
+                  <input id="share-link" class="input" type="text" readonly aria-label="Invite link" />
+                  <button id="copy-link-btn" type="button" class="btn btn-text">Copy</button>
+                </div>
+              </div>
+              <label class="list-row list-row--toggle hidden" id="demo-toggle-wrap">
+                <span class="list-label">Demo mode</span>
+                <input type="checkbox" id="demo-toggle" class="switch" />
+              </label>
+            </div>
+
+            <div id="call-status-strip" class="hidden" aria-hidden="true">
+              <span id="status-dot-legacy"></span>
+            </div>
+
+            <div class="dock-actions">
+              <button id="mute-btn" type="button" class="btn btn-dock">
+                <span class="btn-label">Mute</span>
+              </button>
+              <button id="hangup-btn" type="button" class="btn btn-dock btn-dock-danger">
+                <span class="btn-label">End call</span>
+              </button>
+            </div>
+          </div>
+
+          <audio id="remote-audio" autoplay></audio>
+        </div>
+
+        <aside id="ai-pane" class="ai-pane hidden" aria-label="Fraud analyst">
+          <div class="ai-head">
+            <h2 class="ai-title">Fraud analyst</h2>
+            <p class="ai-sub">Private · live</p>
+          </div>
+
+          <div class="ai-score-block">
+            <div class="ai-score-row">
+              <span id="risk-score-label" class="ai-score">0</span>
+              <span class="ai-score-unit">/ 100 risk</span>
+            </div>
+            <div class="meter-track meter-track--segmented" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="meter-zones" aria-hidden="true">
+                <span class="zone zone-safe"></span>
+                <span class="zone zone-caution"></span>
+                <span class="zone zone-danger"></span>
+              </div>
+              <div id="risk-meter-fill" class="meter-fill risk-green" style="width: 0%"></div>
+            </div>
+            <span id="recommendation-chip" class="pill pill-verdict pill-verdict--safe hidden">Safe</span>
+          </div>
+
+          <div id="ai-status-strip" class="ai-listening">
+            <span id="ai-status-dot" class="status-dot"></span>
+            <span id="ai-status">Connecting…</span>
+          </div>
+
+          <div id="ai-chat-feed" class="chat-feed" aria-live="polite"></div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

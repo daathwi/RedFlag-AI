@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RedFlag AI — Real-time protection against digital arrest scams</title>
+  <meta name="description" content="RedFlag AI silently listens to your calls and warns you in real time when the 'officer' on the other end is running a digital arrest scam. Built for India." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/landing.css" />
+</head>
+<body>
+  <!-- If someone opens a shared call link against the old root URL, forward
+       them straight into the app so old room links keep working. -->
+  <script>
+    if (new URLSearchParams(location.search).has("room")) {
+      location.replace("/app" + location.search);
+    }
+  </script>
+
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark">🚩</span>
+        <span class="brand-name">RedFlag<span class="brand-ai">AI</span></span>
+      </a>
+      <div class="nav-links">
+        <a href="#problem">The Problem</a>
+        <a href="#how">How it works</a>
+        <a href="#benefits">Benefits</a>
+      </div>
+      <a class="btn btn-primary btn-sm try-btn" href="/app">Try it free</a>
+    </div>
+  </nav>
+
+  <!-- ============================== HERO ============================== -->
+  <header class="hero">
+    <div class="hero-glow"></div>
+    <div class="hero-inner">
+      <div class="hero-copy">
+        <div class="eyebrow-pill">
+          <span class="pill-dot"></span> Built for India · Powered by Gemini Live
+        </div>
+        <h1>
+          The scammer says <em>"CBI"</em>.<br />
+          Your screen says <span class="grad">Red&nbsp;Flag</span>.
+        </h1>
+        <p class="hero-sub">
+          RedFlag AI is a silent bodyguard on your calls. It listens in real time,
+          recognizes the exact playbook of <strong>digital arrest scams</strong> —
+          fake police, fake warrants, fake "verification deposits" — and warns you
+          before the money leaves your account. The caller never knows it's there.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg try-btn" href="/app">
+            Try RedFlag AI — no sign-up
+          </a>
+          <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
+        </div>
+        <p class="hero-note">Free demo · Works in your browser · Nothing is recorded or stored</p>
+      </div>
+
+      <!-- Animated product mock: a live call being flagged -->
+      <div class="hero-visual" aria-hidden="true">
+        <div class="mock-window">
+          <div class="mock-titlebar">
+            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+            <span class="mock-title">RedFlag AI — Protected call</span>
+          </div>
+          <div class="mock-body">
+            <div class="mock-caller">
+              <div class="mock-avatar">👮</div>
+              <div>
+                <div class="mock-caller-name">"Inspector Sharma, CBI"</div>
+                <div class="mock-caller-sub">Incoming call · 04:12</div>
+              </div>
+              <span class="mock-live">● LIVE</span>
+            </div>
+            <div class="mock-quote">"You are under digital arrest. Do not disconnect…"</div>
+            <div class="mock-meter-labels"><span>Scam risk</span><strong class="mock-score">87 / 100</strong></div>
+            <div class="mock-meter"><div class="mock-meter-fill"></div></div>
+            <div class="mock-chips">
+              <span class="mock-chip c1">CBI impersonation</span>
+              <span class="mock-chip c2">Arrest threat</span>
+              <span class="mock-chip c3">Isolation tactic</span>
+              <span class="mock-chip c4">Money demand</span>
+            </div>
+            <div class="mock-alert">
+              ⚠️ This matches known Digital Arrest Scam patterns. Hang up and call <strong>1930</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stat bar -->
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-num">₹1,935&nbsp;Cr+</div>
+        <div class="stat-label">lost to digital arrest scams in India in 2024 alone</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">1.23&nbsp;lakh+</div>
+        <div class="stat-label">digital arrest complaints reported to I4C in 2024</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">0</div>
+        <div class="stat-label">real arrests ever made over a video call — "digital arrest" does not exist in law</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">1930</div>
+        <div class="stat-label">national cybercrime helpline — call it if you're ever unsure</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================ PROBLEM ============================ -->
+  <section class="section" id="problem">
+    <div class="section-head">
+      <span class="eyebrow">The problem in India</span>
+      <h2>An entire industry built on one video call</h2>
+      <p>
+        "Digital arrest" is India's fastest-growing cyber fraud. Organized rings —
+        many run from scam compounds abroad — video-call victims dressed as police
+        officers, complete with fake uniforms, fake IDs, and studio sets that look
+        like police stations. The Prime Minister flagged it in Mann Ki Baat; the
+        Home Ministry runs public campaigns against it. It still works, because
+        the script is engineered to hijack fear faster than logic.
+      </p>
+    </div>
+
+    <div class="grid grid-4">
+      <div class="card">
+        <div class="card-icon">🎭</div>
+        <h3>The impersonation</h3>
+        <p>The caller claims to be CBI, ED, Customs, TRAI, RBI or police. A parcel
+        "in your name" was seized with drugs, or your Aadhaar was "misused" in a
+        money-laundering case. A fake FIR number makes it feel official.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">⛓️</div>
+        <h3>The "arrest"</h3>
+        <p>You're told you are under <em>digital arrest</em>: stay on the video
+        call, camera on, and do not disconnect — sometimes for days. Victims have
+        been held on camera for 24+ hours, even moved to hotel rooms.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🤫</div>
+        <h3>The isolation</h3>
+        <p>"This is a confidential national-security matter. Tell no one — not
+        your family, not your bank." Cut off from anyone who would spot the con,
+        the victim has only the scammer's voice to trust.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">💸</div>
+        <h3>The drain</h3>
+        <p>To "verify innocence", money must be moved to an "RBI verification
+        account" — refundable, of course. Retirees have lost entire life savings.
+        Individual losses have crossed ₹10 crore in single cases.</p>
+      </div>
+    </div>
+
+    <div class="truth-strip">
+      <strong>The one-line truth:</strong> no Indian law allows arrest over a video
+      call, and no government agency demands money to prove innocence. Every call
+      that does both is a scam — RedFlag AI exists to say that out loud, at the
+      exact moment you need to hear it.
+    </div>
+  </section>
+
+  <!-- ============================ HOW IT WORKS ============================ -->
+  <section class="section" id="how">
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>Three steps. Zero setup.</h2>
+    </div>
+    <div class="grid grid-3 steps">
+      <div class="card step">
+        <div class="step-num">1</div>
+        <h3>Start a protected call</h3>
+        <p>Create a room in one click and share the link. The other person joins
+        a normal-looking call — no app installs, no accounts, nothing to reveal
+        that a shield is active.</p>
+      </div>
+      <div class="card step">
+        <div class="step-num">2</div>
+        <h3>AI listens silently</h3>
+        <p>Both sides of the conversation are mixed in your browser and streamed
+        to Gemini Live, which is trained on the digital-arrest playbook —
+        impersonation, threats, isolation, urgency, money demands.</p>
+      </div>
+      <div class="card step">
+        <div class="step-num">3</div>
+        <h3>Get warned instantly</h3>
+        <p>A live risk meter climbs as scam signals stack up. Cross the danger
+        line and a red alert tells you plainly: this is a known scam pattern —
+        hang up and call 1930.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ BENEFITS ============================ -->
+  <section class="section" id="benefits">
+    <div class="section-head">
+      <span class="eyebrow">Why RedFlag AI</span>
+      <h2>Protection that thinks faster than fear</h2>
+      <p>Scam scripts are engineered to overwhelm you in the moment. RedFlag AI is
+      the calm second opinion that never panics.</p>
+    </div>
+    <div class="grid grid-3">
+      <div class="card">
+        <div class="card-icon">📊</div>
+        <h3>Live risk meter</h3>
+        <p>A 0–100 score updates every few seconds as the call unfolds — green,
+        yellow, red. No jargon, just an honest read of the conversation.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🥷</div>
+        <h3>Invisible to the caller</h3>
+        <p>Only you see the shield. The other side gets a completely normal call
+        screen, so a real scammer never adapts their script.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🇮🇳</div>
+        <h3>Trained on India's scams</h3>
+        <p>Purpose-built for the digital-arrest playbook: CBI/ED/Customs
+        impersonation, parcel-with-drugs stories, Aadhaar misuse claims,
+        "verification deposits" and more.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🔒</div>
+        <h3>Private by design</h3>
+        <p>Audio is analyzed live and discarded. No recordings, no transcripts on
+        disk, no accounts, no data resale. Your call stays yours.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🧓</div>
+        <h3>Built for the vulnerable</h3>
+        <p>Retirees and non-technical family members are the top targets. Send
+        them a protected-call link and the shield does the rest — nothing to
+        learn, nothing to configure.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🎓</div>
+        <h3>Awareness mode</h3>
+        <p>A built-in demo replays a real scam script against the live AI — the
+        safest way to show parents exactly how these calls sound before one ever
+        reaches them.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ CTA ============================ -->
+  <section class="cta">
+    <div class="cta-inner">
+      <h2>Don't face the next call alone.</h2>
+      <p>Jump straight in — no account, no card, no setup. You'll be inside a
+      protected call room in under ten seconds.</p>
+      <a class="btn btn-primary btn-lg try-btn" href="/app">Try RedFlag AI now</a>
+      <p class="hero-note">Instant access · No authentication required</p>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <span class="brand-mark">🚩</span>
+        <strong>RedFlag AI</strong> — real-time defense against digital arrest scams.
+      </div>
+      <div class="footer-help">
+        Suspect fraud right now? Call the national cybercrime helpline
+        <strong>1930</strong> or report at <strong>cybercrime.gov.in</strong>.
+      </div>
+      <div class="footer-fine">
+        RedFlag AI is an assistive demo, not legal advice or a guarantee against
+        fraud. When in doubt, hang up and verify through official channels.
+      </div>
+    </div>
+  </footer>
+
+  <!-- Instant "sign-in" transition: SaaS feel, zero auth. -->
+  <div id="signin-overlay" class="signin-overlay hidden">
+    <div class="signin-box">
+      <div class="spinner"></div>
+      <div class="signin-title">Signing you in…</div>
+      <div class="signin-sub">Setting up your secure call workspace</div>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll(".try-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        document.getElementById("signin-overlay").classList.remove("hidden");
+        setTimeout(() => (location.href = "/app"), 900);
+      });
+    });
+  </script>
+</body>
+</html>
