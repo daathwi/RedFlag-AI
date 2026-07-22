@@ -944,6 +944,83 @@ body.has-scam-banner .role-badges {
   top: calc(44px + max(12px, env(safe-area-inset-top)));
 }
 
+/* —— Responsive: tablets —— */
+@media (max-width: 900px) {
+  .platform--host {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) minmax(0, 44%);
+  }
+  .ai-pane {
+    border-left: none;
+    border-top: 1px solid var(--divider);
+    padding: 14px 16px 12px;
+  }
+  .ai-head { margin-bottom: 12px; }
+  .ai-score-block { margin-bottom: 12px; }
+  .ai-score { font-size: 2rem; }
+  .ai-listening { padding-bottom: 8px; margin-bottom: 8px; }
+}
+
+/* —— Responsive: phones —— */
+@media (max-width: 640px) {
+  /* Start screen */
+  .screen-start {
+    padding: 60px 16px max(16px, env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .start-visual-stack { gap: 20px; }
+  .flow-diagram { min-height: 96px; gap: 8px; }
+  .flow-diagram::before { top: 32px; }
+  .flow-circle { width: 64px; height: 64px; border-width: 2px; }
+  .flow-node--you .flow-circle { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0.1); }
+  .flow-dot { width: 12px; height: 12px; }
+  .flow-caption { font-size: 0.8125rem; }
+  .flow-node { gap: 8px; }
+  .flow-bridge { min-width: 96px; padding-top: 10px; }
+  .flow-line { top: 26px; }
+  .flow-link-card { padding: 10px 12px; min-width: 100px; gap: 6px; }
+  .link-shape { transform: scale(0.8); }
+  .flow-link-label { font-size: 0.625rem; letter-spacing: 0.08em; }
+  .shield-diagram {
+    grid-template-columns: minmax(92px, 30%) 1fr;
+    min-height: 0;
+    padding: 16px;
+    gap: 14px;
+  }
+  .shield-icon { width: 44px; height: 50px; }
+  .shield-top {
+    border-left-width: 22px;
+    border-right-width: 22px;
+    border-bottom-width: 13px;
+  }
+  .shield-body { height: 28px; }
+  .pattern-chip { font-size: 0.6875rem; padding: 8px 10px; }
+
+  /* Call view */
+  .call-hero { padding: 48px 16px 8px; }
+  .call-avatar-wrap { width: 84px; height: 84px; margin-bottom: 14px; }
+  .call-hero-status { font-size: 1.25rem; }
+  .call-hero-sub { font-size: 0.8125rem; margin-top: 6px; }
+  .sheet::before { margin: 6px auto 10px; }
+  .list { padding: 0 16px; }
+  .list-row { padding: 10px 0; }
+  .list-value { font-size: 1rem; }
+  .share-visual { display: none; }
+  .input { padding: 10px 12px; }
+  .dock-actions { padding: 12px 16px 4px; gap: 10px; }
+  .btn-dock { padding: 13px; font-size: 0.9375rem; }
+  .btn-cta { padding: 15px 20px; font-size: 1rem; }
+  .chat-bubble { font-size: 0.8125rem; padding: 8px 10px; }
+  .call-hero { overflow: hidden; }
+  .sheet { overflow-y: auto; }
+}
+
+/* Short landscape phones: let the start screen scroll instead of clipping */
+@media (max-height: 480px) {
+  html, body.app-shell { overflow: auto; }
+  .screen-start { overflow: visible; }
+}
+
 /* Legacy hooks for JS */
 .panel, .card, .chip, .grad, .app-footer, .nav, .brand,
 .chip-role, .chip-protected, .chip-recommendation,

@@ -373,6 +373,38 @@ a { color: inherit; text-decoration: none; }
 .footer-help strong { color: var(--text); }
 .footer-fine { font-size: 0.75rem; opacity: 0.8; }
 
+/* ------------------------------ responsive ----------------------------- */
+@media (max-width: 720px) {
+  .nav-inner { padding: 12px 16px; gap: 16px; }
+  .nav-links { display: none; }
+  .try-btn.btn-sm { margin-left: auto; }
+
+  .hero-inner { padding: 44px 16px 40px; gap: 36px; }
+  .hero-sub { font-size: 0.97rem; margin: 18px 0 24px; }
+  .hero-actions .btn-lg { width: 100%; }
+  .mock-window { transform: none; }
+
+  .stats { grid-template-columns: 1fr 1fr; padding: 8px 16px 56px; gap: 12px; }
+  .stat { padding: 16px 18px; }
+  .stat-num { font-size: 1.4rem; }
+
+  .section { padding: 56px 16px; }
+  .section-head { margin-bottom: 32px; }
+  .card { padding: 22px 20px; }
+
+  .steps { row-gap: 34px; }
+
+  .truth-strip { padding: 16px 18px; font-size: 0.9rem; }
+
+  .cta { padding: 24px 16px 64px; }
+  .cta-inner { padding: 44px 20px; }
+  .footer-inner { padding: 28px 16px; }
+}
+
+@media (max-width: 420px) {
+  .stats { grid-template-columns: 1fr; }
+}
+
 /* --------------------------- sign-in overlay --------------------------- */
 .signin-overlay {
   position: fixed;
