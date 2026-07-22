@@ -223,8 +223,8 @@ async def ws_analyze(websocket: WebSocket) -> None:
                             handle_text_frame(message["text"])
 
                 async def gemini_to_browser() -> None:
-                    # We only consume the input transcription (what was said on
-                    # the call); the model's own audio reply is discarded.
+                    # Stream input transcription to the chat as it arrives; only
+                    # schedule risk analysis when the speaker's turn ends.
                     heard = ""
                     async for response in session.receive():
                         server_content = getattr(response, "server_content", None)
@@ -233,8 +233,19 @@ async def ws_analyze(websocket: WebSocket) -> None:
                         input_tx = getattr(server_content, "input_transcription", None)
                         if input_tx and input_tx.text:
                             heard += input_tx.text
+                            await websocket.send_json(
+                                {
+                                    "type": "transcript",
+                                    "text": heard.strip(),
+                                    "final": False,
+                                }
+                            )
                         if getattr(server_content, "turn_complete", False) and heard.strip():
-                            transcript.append(heard.strip())
+                            line = heard.strip()
+                            transcript.append(line)
+                            await websocket.send_json(
+                                {"type": "transcript", "text": line, "final": True}
+                            )
                             heard = ""
                             schedule_analysis()
 
@@ -253,7 +264,9 @@ async def ws_analyze(websocket: WebSocket) -> None:
             raise
         except Exception:  # noqa: BLE001
             log.exception("Live session failed; falling back to text-only analysis")
-            await websocket.send_json({"type": "status", "message": "gemini-session-open"})
+            await websocket.send_json(
+                {"type": "status", "message": "text-only-fallback"}
+            )
             await text_only_loop()
     except WebSocketDisconnect:
         log.info("Client disconnected; Gemini session closed.")

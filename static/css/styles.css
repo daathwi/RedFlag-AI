@@ -918,6 +918,13 @@ a { color: inherit; text-decoration: none; }
   background: #262626;
   color: var(--text);
 }
+.chat-row--live .chat-bubble {
+  opacity: 0.85;
+  border: 1px dashed #3a3a3a;
+}
+.chat-row--live .chat-meta {
+  color: var(--green);
+}
 .chat-row--ai .chat-bubble {
   background: var(--bg);
   color: var(--text-secondary);

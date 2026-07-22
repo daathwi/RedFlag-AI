@@ -6,9 +6,10 @@
 //
 // Outbound frames:
 //   - binary ArrayBuffer  → raw PCM16 mono @ 16 kHz call audio
-//   - JSON {type:"text"}  → demo-mode transcript line
+//   - JSON {type:"text"}  → demo-mode / speech-capture text
 // Inbound frames (JSON):
-//   - {type:"risk", data:{risk_score, signals_detected, explanation, recommendation}}
+//   - {type:"transcript", text, final}  → live call transcription
+//   - {type:"risk", data:{...}}
 //   - {type:"status"|"error"|"parse_error", ...}
 
 export class GeminiLiveClient {
@@ -16,10 +17,12 @@ export class GeminiLiveClient {
    * @param {object} handlers
    * @param {(risk: object) => void} handlers.onRisk
    * @param {(msg: string, level: "ok"|"warn"|"err") => void} handlers.onStatus
+   * @param {(text: string, final: boolean) => void} [handlers.onTranscript]
    */
-  constructor({ onRisk, onStatus }) {
+  constructor({ onRisk, onStatus, onTranscript }) {
     this.onRisk = onRisk;
     this.onStatus = onStatus;
+    this.onTranscript = onTranscript || (() => {});
     this.ws = null;
     this.closedByUser = false;
   }
@@ -45,11 +48,18 @@ export class GeminiLiveClient {
         return;
       }
       switch (msg.type) {
+        case "transcript":
+          this.onTranscript(msg.text || "", Boolean(msg.final));
+          break;
         case "risk":
           this.onRisk(msg.data);
           break;
         case "status":
-          this.onStatus("AI listener active", "ok");
+          if (msg.message === "text-only-fallback") {
+            this.onStatus("Text-only mode — live audio off", "warn");
+          } else {
+            this.onStatus("AI listener active", "ok");
+          }
           break;
         case "parse_error":
           // Model returned something unparseable — keep last known risk state.

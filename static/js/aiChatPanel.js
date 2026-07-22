@@ -1,7 +1,7 @@
 // AiChatPanel — right-pane fraud analyst: live chat + compact risk meter (host only).
 
 const BANNER_THRESHOLD = 60;
-const MAX_MESSAGES = 8;
+const MAX_MESSAGES = 12;
 
 export class AiChatPanel {
   constructor() {
@@ -16,6 +16,8 @@ export class AiChatPanel {
     this.recommendationChip = document.getElementById("recommendation-chip");
     this.peakScore = 0;
     this._lastHeard = "";
+    /** @type {HTMLElement | null} */
+    this._liveBubble = null;
   }
 
   setAiStatus(message, level) {
@@ -32,14 +34,46 @@ export class AiChatPanel {
     this._appendBubble("speech", label, text, role);
   }
 
+  /**
+   * Live call transcription from the server.
+   * Partials update one in-progress bubble; finals lock it in.
+   * @param {string} text
+   * @param {boolean} isFinal
+   */
+  updateLiveTranscript(text, isFinal) {
+    const cleaned = (text || "").trim();
+    if (!cleaned) return;
+
+    if (!this._liveBubble) {
+      this._liveBubble = this._appendBubble("speech", "On call", cleaned, "caller", {
+        live: true,
+      });
+    } else {
+      const bubble = this._liveBubble.querySelector(".chat-bubble");
+      if (bubble) bubble.textContent = cleaned;
+      this._liveBubble.scrollIntoView?.({ block: "nearest" });
+    }
+
+    if (isFinal && this._liveBubble) {
+      this._liveBubble.classList.remove("chat-row--live");
+      const meta = this._liveBubble.querySelector(".chat-meta");
+      if (meta) meta.textContent = "On call";
+      this._lastHeard = cleaned;
+      this._liveBubble = null;
+      this._trimFeed();
+    }
+  }
+
   /** @param {object} risk */
   addVerdict(risk) {
     const score = Math.max(0, Math.min(100, risk.risk_score | 0));
     this.peakScore = Math.max(this.peakScore, score);
     this._updateMeter(score, risk.recommendation);
 
+    // Transcript already streams live — only add a speech bubble if the risk
+    // payload heard something we never showed (e.g. demo / text-only path).
     const heard = (risk.heard || "").trim();
-    if (heard && heard !== this._lastHeard) {
+    if (heard && heard !== this._lastHeard && !this._liveBubble) {
       this._lastHeard = heard;
       this._appendBubble("speech", "On call", heard, "caller");
     }
@@ -59,6 +93,7 @@ export class AiChatPanel {
   reset() {
     this.peakScore = 0;
     this._lastHeard = "";
+    this._liveBubble = null;
     if (this.feed) this.feed.innerHTML = "";
     this._updateMeter(0, "safe");
     this.banner.classList.add("hidden");
@@ -107,8 +142,16 @@ export class AiChatPanel {
     return "safe";
   }
 
-  _appendBubble(kind, title, text, tone) {
-    if (!this.feed || !text) return;
+  /**
+   * @param {"speech"|"ai"} kind
+   * @param {string} title
+   * @param {string} text
+   * @param {string} tone
+   * @param {{ live?: boolean }} [opts]
+   * @returns {HTMLElement | null}
+   */
+  _appendBubble(kind, title, text, tone, opts = {}) {
+    if (!this.feed || !text) return null;
 
     const row = document.createElement("div");
     if (kind === "ai") {
@@ -116,10 +159,11 @@ export class AiChatPanel {
     } else {
       row.className = `chat-row chat-row--speech chat-from--${tone}`;
     }
+    if (opts.live) row.classList.add("chat-row--live");
 
     const meta = document.createElement("div");
     meta.className = "chat-meta";
-    meta.textContent = title;
+    meta.textContent = opts.live ? `${title} · live` : title;
 
     const bubble = document.createElement("div");
     bubble.className = "chat-bubble";
@@ -127,9 +171,17 @@ export class AiChatPanel {
 
     row.append(meta, bubble);
     this.feed.appendChild(row);
+    this._trimFeed();
+    return row;
+  }
 
+  _trimFeed() {
+    if (!this.feed) return;
+    // Never drop the in-progress live bubble while trimming.
     while (this.feed.children.length > MAX_MESSAGES) {
-      this.feed.removeChild(this.feed.firstChild);
+      const first = this.feed.firstChild;
+      if (first === this._liveBubble) break;
+      this.feed.removeChild(first);
     }
   }
 }

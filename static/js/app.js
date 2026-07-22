@@ -118,6 +118,7 @@ function initShield() {
   gemini = new GeminiLiveClient({
     onRisk: (risk) => aiChat.addVerdict(risk),
     onStatus: (msg, level) => aiChat.setAiStatus(msg, level),
+    onTranscript: (text, isFinal) => aiChat.updateLiveTranscript(text, isFinal),
   });
   gemini.connect();
 
