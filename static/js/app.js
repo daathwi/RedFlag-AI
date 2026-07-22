@@ -100,6 +100,9 @@ async function enterCall(asRole, roomId) {
 
   try {
     await callRoom.start();
+    // Host: start AI audio tap on the local mic immediately so talking is
+    // analyzed even before the guest joins; remote stream is added later.
+    if (role === "host") startLiveTap();
   } catch (err) {
     console.error(err);
     setCallStatus(
@@ -144,16 +147,19 @@ function initShield() {
 }
 
 function startLiveTap() {
-  if (!audioTap || $("demo-toggle").checked) return;
+  if (!audioTap || $("demo-toggle")?.checked) return;
   audioTap.start();
   if (callRoom?.localStream) audioTap.addStream(callRoom.localStream);
   if (callRoom?.remoteStream) audioTap.addStream(callRoom.remoteStream);
   speechCapture?.start();
-  aiChat.setAiStatus("Listening to your call", "ok");
+  aiChat?.setAiStatus("Listening to your call", "ok");
 }
 
 function onRemoteStreamForShield() {
-  startLiveTap();
+  // Guest joined — make sure remote audio is tapped (local already is).
+  if (!audioTap || $("demo-toggle")?.checked) return;
+  if (callRoom?.remoteStream) audioTap.addStream(callRoom.remoteStream);
+  aiChat?.setAiStatus("Listening to your call", "ok");
 }
 
 function startDemo() {

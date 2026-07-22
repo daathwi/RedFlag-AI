@@ -9,7 +9,7 @@
 // demo and works in all major browsers without shipping a worklet file.
 
 const TARGET_SAMPLE_RATE = 16000;
-const CHUNK_SECONDS = 1.0; // shorter chunks = faster transcript updates
+const CHUNK_SECONDS = 0.5; // push speech to the server quickly
 const SILENCE_RMS = 0.008;
 
 export class AudioTapService {
