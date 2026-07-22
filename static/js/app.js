@@ -105,12 +105,13 @@ async function enterCall(asRole, roomId) {
     if (role === "host") startLiveTap();
   } catch (err) {
     console.error(err);
-    setCallStatus(
-      err.name === "NotAllowedError"
-        ? "Microphone permission denied"
-        : `Could not start call: ${err.message}`,
-      "err"
-    );
+    const msg =
+      err.name === "NotAllowedError" || err.name === "NotFoundError"
+        ? "Microphone permission denied — allow mic access and reload."
+        : err.name === "InsecureContextError" || err.name === "MediaDevicesUnavailable"
+          ? err.message
+          : `Could not start call: ${err.message}`;
+    setCallStatus(msg, "err");
   }
 }
 
@@ -138,6 +139,7 @@ function initShield() {
     onLine: (line) => {
       aiChat.addSpeechBubble("caller", line);
     },
+    onRisk: (risk) => aiChat.addVerdict(risk),
   });
 
   $("demo-toggle").addEventListener("change", (e) => {

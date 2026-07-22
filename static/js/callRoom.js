@@ -40,11 +40,7 @@ export class CallRoom {
   }
 
   async start() {
-    this.onStatus("Requesting microphone…", "warn");
-    this.localStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-      video: false,
-    });
+    this.localStream = await this._getMic();
 
     this.onStatus("Connecting to signaling server…", "warn");
     const peerId = this.role === "host" ? this.hostPeerId() : undefined;
@@ -79,6 +75,34 @@ export class CallRoom {
       const outgoing = this.peer.call(this.hostPeerId(), this.localStream);
       this._attachCall(outgoing);
     }
+  }
+
+  async _getMic() {
+    this.onStatus("Requesting microphone…", "warn");
+
+    // Browsers only expose mediaDevices in a secure context (HTTPS or localhost).
+    // Opening via http://192.168.x.x makes navigator.mediaDevices undefined.
+    if (!window.isSecureContext) {
+      const err = new Error(
+        "Microphone needs HTTPS or localhost. Open https://redflag-ai-llal.onrender.com/app or http://127.0.0.1:8000/app — not a LAN http:// IP."
+      );
+      err.name = "InsecureContextError";
+      throw err;
+    }
+
+    const devices = navigator.mediaDevices;
+    if (!devices || typeof devices.getUserMedia !== "function") {
+      const err = new Error(
+        "This browser blocked microphone access (no mediaDevices). Use Chrome/Edge/Safari on HTTPS or localhost."
+      );
+      err.name = "MediaDevicesUnavailable";
+      throw err;
+    }
+
+    return devices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: false,
+    });
   }
 
   _attachCall(call) {

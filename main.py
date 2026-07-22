@@ -1,23 +1,18 @@
 """Digital Arrest Scam Shield — FastAPI backend.
 
-Serves the single-page frontend and exposes a WebSocket endpoint that accepts
-call audio (PCM16 @ 16 kHz binary frames) or transcript text (JSON frames).
+Serves the SPA and exposes /ws/analyze, which opens one Gemini Live session
+per browser connection. Call audio (PCM16 @ 16 kHz) streams into Live; input
+transcription is pushed to the host chat in realtime; scam risk comes back via
+the Live function call report_risk.
 
-Audio is buffered into short utterances and scored with Gemini generateContent
-(multimodal audio → JSON). This avoids the flaky Gemini Live WebSocket, which
-on Render often dies after the first couple of turns (keepalive timeouts).
-
-The browser never sees the API key: it talks only to this server.
+Text turns (demo / speech-capture) use send_client_content — send_realtime_input
+with text was causing Live 1011 internal errors under this proxy pattern.
 """
 
 import asyncio
-import io
 import json
 import logging
 import os
-import re
-import time
-import wave
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -31,40 +26,20 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("scam-shield")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
-
-# Utterance segmentation for call audio (PCM16 mono @ 16 kHz).
-# Short clips = near-realtime chat updates without Gemini Live WebSockets.
-PCM_RATE = 16000
-PCM_BYTES_PER_SEC = PCM_RATE * 2
-FLUSH_SPEECH_SEC = 1.25  # analyze while still talking
-MIN_SPEECH_SEC = 0.45
-SILENCE_FLUSH_SEC = 0.55  # flush quickly after a pause
-MAX_IN_FLIGHT = 2  # parallel Gemini HTTP calls
+GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-latest")
 
 SYSTEM_INSTRUCTION = """\
-You are a real-time fraud detection assistant silently listening to a live phone/video call. You are NOT a participant — do not speak to anyone on the call. Your only job is to analyze the conversation for signs of a 'digital arrest' scam, a common fraud in India where callers impersonate police/CBI/ED/Customs/RBI officials and coerce victims into transferring money.
+You are a silent real-time fraud monitor on a phone call. Do NOT converse with callers.
 
-Watch for these signals:
-- Caller claims to be a police officer, CBI, ED, Customs, or RBI official
-- Threats of arrest, warrant, or legal action
-- Instructions to stay on video call continuously and not disconnect
-- Instructions to isolate from family/friends ("don't tell anyone", "this is confidential")
-- Requests for money transfer, OTP, bank account details, or a "verification deposit"
-- Urgency and fear-based pressure ("your account will be frozen", "you'll be arrested in 10 minutes")
-- Fake case numbers, parcel/courier/drug seizure stories, Aadhaar misuse claims
+After EVERY user utterance (audio or text), you MUST call report_risk with:
+- risk_score: integer 0-100 (cumulative across the call; do not reset after calm segments)
+- signals_detected: short labels for digital-arrest scam cues (fake CBI/police/ED/Customs/RBI, arrest threats, isolation, urgency, money/OTP/verification deposit, fake parcel/Aadhaar)
+- explanation: one plain sentence for the victim
+- recommendation: exactly one of: safe, caution, danger
+- heard: what was just said
+- verdict: exactly one of: safe, suspicious, fraud
 
-You may receive either (a) a short audio clip from the live call, or (b) a text transcript update. Respond ONLY with a JSON object in this exact schema, no other text:
-{
-  "risk_score": <integer 0-100>,
-  "signals_detected": [<array of short strings>],
-  "explanation": "<one sentence, plain language verdict for the user>",
-  "recommendation": "safe" | "caution" | "danger",
-  "heard": "<exact or close transcription of what was just said in THIS segment; empty string if silence/unclear>",
-  "verdict": "safe" | "suspicious" | "fraud"
-}
-
-Keep risk_score cumulative and contextual across the call — don't reset to 0 just because one segment sounded calm if strong prior signals were detected. Use the prior transcript for context when provided.
+Spoken audio reply: only the word "ok". Never warn the scammer.
 """
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -81,7 +56,6 @@ async def landing() -> HTMLResponse:
 
 @app.head("/")
 async def landing_head() -> Response:
-    # Render health checks send HEAD /; avoid noisy 405s.
     return Response(status_code=200)
 
 
@@ -90,23 +64,8 @@ async def call_app() -> HTMLResponse:
     return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
 
 
-def _extract_risk_json(text: str):
-    """Parse the model's response into the risk dict, tolerating code fences
-    and stray prose. Returns None if no valid object can be recovered."""
-    candidate = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", candidate, re.DOTALL)
-    if fence:
-        candidate = fence.group(1).strip()
-    if not candidate.startswith("{"):
-        brace = re.search(r"\{.*\}", candidate, re.DOTALL)
-        if not brace:
-            return None
-        candidate = brace.group(0)
-    try:
-        data = json.loads(candidate)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(data, dict) or "risk_score" not in data:
+def _normalize_risk(data: dict):
+    if not isinstance(data, dict):
         return None
     try:
         score = int(data.get("risk_score", 0))
@@ -115,28 +74,36 @@ def _extract_risk_json(text: str):
     signals = data.get("signals_detected") or []
     if not isinstance(signals, list):
         signals = [str(signals)]
+
+    rec = str(data.get("recommendation", "caution")).lower().strip()
+    if rec not in ("safe", "caution", "danger"):
+        if score > 60 or "danger" in rec or "fraud" in rec:
+            rec = "danger"
+        elif score > 30 or "caution" in rec or "suspect" in rec:
+            rec = "caution"
+        else:
+            rec = "safe"
+
+    verdict = str(data.get("verdict", rec)).lower().strip()
+    if verdict not in ("safe", "suspicious", "fraud"):
+        if rec == "danger" or score > 60:
+            verdict = "fraud"
+        elif rec == "caution" or score > 30:
+            verdict = "suspicious"
+        else:
+            verdict = "safe"
+
     return {
         "risk_score": max(0, min(100, score)),
-        "signals_detected": [str(s) for s in signals],
-        "explanation": str(data.get("explanation", "")),
-        "recommendation": str(data.get("recommendation", "caution")),
+        "signals_detected": [str(s) for s in signals][:8],
+        "explanation": str(data.get("explanation", ""))[:400],
+        "recommendation": rec,
         "heard": str(data.get("heard", "") or ""),
-        "verdict": str(data.get("verdict", data.get("recommendation", "caution"))),
+        "verdict": verdict,
     }
 
 
-def _pcm16_to_wav(pcm16: bytes, sample_rate: int = PCM_RATE) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(sample_rate)
-        wf.writeframes(pcm16)
-    return buf.getvalue()
-
-
 def _is_mostly_silent(pcm16: bytes, threshold: int = 180) -> bool:
-    """True when a PCM16 mono chunk is near-silence."""
     if len(pcm16) < 4:
         return True
     total = 0
@@ -150,9 +117,52 @@ def _is_mostly_silent(pcm16: bytes, threshold: int = 180) -> bool:
     return (total / count) ** 0.5 < threshold
 
 
+def _risk_tool():
+    from google.genai import types
+
+    return types.Tool(
+        function_declarations=[
+            types.FunctionDeclaration(
+                name="report_risk",
+                description="Report digital-arrest scam risk for the latest utterance on the call.",
+                parameters={
+                    "type": "OBJECT",
+                    "properties": {
+                        "risk_score": {
+                            "type": "INTEGER",
+                            "description": "Cumulative scam risk 0-100",
+                        },
+                        "signals_detected": {
+                            "type": "ARRAY",
+                            "items": {"type": "STRING"},
+                        },
+                        "explanation": {"type": "STRING"},
+                        "recommendation": {
+                            "type": "STRING",
+                            "enum": ["safe", "caution", "danger"],
+                        },
+                        "heard": {"type": "STRING"},
+                        "verdict": {
+                            "type": "STRING",
+                            "enum": ["safe", "suspicious", "fraud"],
+                        },
+                    },
+                    "required": [
+                        "risk_score",
+                        "explanation",
+                        "recommendation",
+                        "heard",
+                        "verdict",
+                    ],
+                },
+            )
+        ]
+    )
+
+
 @app.websocket("/ws/analyze")
 async def ws_analyze(websocket: WebSocket) -> None:
-    """Per-call analysis: chunked audio → generateContent, plus text/demo lines."""
+    """Browser ↔ Gemini Live proxy (transcription + report_risk tool)."""
     await websocket.accept()
 
     if not GEMINI_API_KEY:
@@ -166,191 +176,214 @@ async def ws_analyze(websocket: WebSocket) -> None:
     from google.genai import types
 
     client = genai.Client(api_key=GEMINI_API_KEY)
-
-    transcript: list[str] = []
-    publish_lock = asyncio.Lock()
-    http_sem = asyncio.Semaphore(MAX_IN_FLIGHT)
-    audio_queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=32)
+    inbound: asyncio.Queue[tuple[str, bytes | str]] = asyncio.Queue(maxsize=32)
     stop = asyncio.Event()
 
-    await websocket.send_json({"type": "status", "message": "gemini-session-open"})
-
-    async def publish_risk(risk: dict) -> None:
-        heard = (risk.get("heard") or "").strip()
-        if heard:
-            transcript.append(heard)
-            await websocket.send_json(
-                {"type": "transcript", "text": heard, "final": True}
-            )
-        await websocket.send_json({"type": "risk", "data": risk})
-
-    async def analyze_text_update(line: str) -> None:
-        async with publish_lock:
-            transcript.append(line)
-            convo = "\n".join(transcript[-40:])
-        async with http_sem:
-            response = await client.aio.models.generate_content(
-                model=GEMINI_TEXT_MODEL,
-                contents=(
-                    "Prior call transcript (for context):\n"
-                    f"{convo}\n\n"
-                    "The newest line was just added. Score the call now."
-                ),
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    response_mime_type="application/json",
-                ),
-            )
-        risk = _extract_risk_json(response.text or "")
-        if risk is not None:
-            if (risk.get("heard") or "").strip() == line.strip():
-                risk = {**risk, "heard": ""}
-            async with publish_lock:
-                await websocket.send_json({"type": "risk", "data": risk})
-        else:
-            log.warning("Unparseable Gemini response: %r", (response.text or "")[:300])
-            await websocket.send_json(
-                {"type": "parse_error", "raw": (response.text or "")[:300]}
-            )
-
-    async def analyze_audio_clip(pcm16: bytes) -> None:
-        if len(pcm16) < int(PCM_BYTES_PER_SEC * MIN_SPEECH_SEC):
-            return
-        wav_bytes = _pcm16_to_wav(pcm16)
-        async with publish_lock:
-            prior = "\n".join(transcript[-40:]) or "(none yet)"
-        prompt = (
-            "Prior call transcript (for cumulative context):\n"
-            f"{prior}\n\n"
-            "Transcribe THIS audio segment into \"heard\", then score the full "
-            "call so far. If the clip is silence or noise, set heard to \"\" "
-            "and keep the previous risk trajectory."
-        )
-        try:
-            async with http_sem:
-                response = await client.aio.models.generate_content(
-                    model=GEMINI_TEXT_MODEL,
-                    contents=[
-                        types.Content(
-                            role="user",
-                            parts=[
-                                types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav"),
-                                types.Part.from_text(text=prompt),
-                            ],
-                        )
-                    ],
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_INSTRUCTION,
-                        response_mime_type="application/json",
-                    ),
-                )
-        except Exception as exc:  # noqa: BLE001
-            log.warning("Audio analysis HTTP failed: %s", exc)
-            return
-        text = response.text or ""
-        risk = _extract_risk_json(text)
-        if risk is not None:
-            async with publish_lock:
-                await publish_risk(risk)
-        else:
-            log.warning("Unparseable audio analysis: %r", text[:300])
-            await websocket.send_json({"type": "parse_error", "raw": text[:300]})
-
-    def schedule(coro) -> None:
-        task = asyncio.create_task(coro)
-        task.add_done_callback(
-            lambda t: t.exception()
-            and log.warning("Analysis task failed: %s", t.exception())
-        )
-
-    def handle_text_frame(raw: str) -> None:
-        try:
-            payload = json.loads(raw)
-        except json.JSONDecodeError:
-            return
-        msg_type = payload.get("type")
-        if msg_type == "ping":
-            schedule(websocket.send_json({"type": "pong"}))
-            return
-        if msg_type == "text" and payload.get("text"):
-            schedule(analyze_text_update(str(payload["text"])))
-
-    async def audio_worker() -> None:
-        """Segment incoming speech and score each clip via generateContent HTTP."""
-        buf = bytearray()
-        last_voice = 0.0
-        while not stop.is_set():
+    def _enqueue(kind: str, payload: bytes | str) -> None:
+        if inbound.full():
             try:
-                item = await asyncio.wait_for(audio_queue.get(), timeout=0.25)
-            except asyncio.TimeoutError:
-                item = None
-
-            now = time.monotonic()
-            if item:
-                buf.extend(item)
-                last_voice = now
-
-            speech_sec = len(buf) / PCM_BYTES_PER_SEC
-            quiet_for = now - last_voice if last_voice else 0.0
-            flush = False
-            if speech_sec >= FLUSH_SPEECH_SEC:
-                flush = True
-            elif (
-                buf
-                and item is None
-                and quiet_for >= SILENCE_FLUSH_SEC
-                and speech_sec >= MIN_SPEECH_SEC
-            ):
-                flush = True
-
-            if flush:
-                clip = bytes(buf)
-                buf.clear()
-                schedule(analyze_audio_clip(clip))
-
-        if len(buf) >= int(PCM_BYTES_PER_SEC * MIN_SPEECH_SEC):
-            await analyze_audio_clip(bytes(buf))
+                inbound.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            inbound.put_nowait((kind, payload))
+        except asyncio.QueueFull:
+            pass
 
     async def browser_reader() -> None:
-        while True:
+        while not stop.is_set():
             message = await websocket.receive()
             if message.get("type") == "websocket.disconnect":
                 raise WebSocketDisconnect(message.get("code", 1000))
             if message.get("bytes") is not None:
                 chunk = message["bytes"]
-                if _is_mostly_silent(chunk):
-                    continue
-                if audio_queue.full():
-                    try:
-                        audio_queue.get_nowait()
-                    except asyncio.QueueEmpty:
-                        pass
-                try:
-                    audio_queue.put_nowait(chunk)
-                except asyncio.QueueFull:
-                    pass
+                if not _is_mostly_silent(chunk):
+                    _enqueue("audio", chunk)
             elif message.get("text"):
-                handle_text_frame(message["text"])
+                try:
+                    payload = json.loads(message["text"])
+                except json.JSONDecodeError:
+                    continue
+                if payload.get("type") == "ping":
+                    await websocket.send_json({"type": "pong"})
+                elif payload.get("type") == "text" and payload.get("text"):
+                    _enqueue("text", str(payload["text"]))
 
-    worker = asyncio.create_task(audio_worker())
+    async def run_live_session() -> None:
+        attempt = 0
+        while not stop.is_set():
+            live_config = types.LiveConnectConfig(
+                response_modalities=["AUDIO"],
+                system_instruction=SYSTEM_INSTRUCTION,
+                input_audio_transcription=types.AudioTranscriptionConfig(),
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+                tools=[_risk_tool()],
+            )
+            send_lock = asyncio.Lock()
+            try:
+                async with client.aio.live.connect(
+                    model=GEMINI_LIVE_MODEL, config=live_config
+                ) as session:
+                    attempt = 0
+                    await websocket.send_json(
+                        {"type": "status", "message": "gemini-session-open"}
+                    )
+
+                    async def handle_tool_call(tool_call) -> None:
+                        fcs = getattr(tool_call, "function_calls", None) or []
+                        responses = []
+                        for fc in fcs:
+                            if fc.name == "report_risk":
+                                risk = _normalize_risk(dict(fc.args or {}))
+                                if risk is not None:
+                                    heard = (risk.get("heard") or "").strip()
+                                    if heard:
+                                        await websocket.send_json(
+                                            {
+                                                "type": "transcript",
+                                                "text": heard,
+                                                "final": True,
+                                            }
+                                        )
+                                    await websocket.send_json(
+                                        {"type": "risk", "data": risk}
+                                    )
+                                else:
+                                    log.warning("Bad report_risk args: %r", fc.args)
+                            responses.append(
+                                types.FunctionResponse(
+                                    id=fc.id,
+                                    name=fc.name,
+                                    response={"received": True},
+                                )
+                            )
+                        if responses:
+                            async with send_lock:
+                                await session.send_tool_response(
+                                    function_responses=responses
+                                )
+
+                    async def uplink() -> None:
+                        while True:
+                            kind, payload = await inbound.get()
+                            async with send_lock:
+                                if kind == "audio":
+                                    await session.send_realtime_input(
+                                        audio=types.Blob(
+                                            data=payload,
+                                            mime_type="audio/pcm;rate=16000",
+                                        )
+                                    )
+                                else:
+                                    # send_client_content avoids Live 1011 that
+                                    # send_realtime_input(text=...) triggers here.
+                                    await session.send_client_content(
+                                        turns=types.Content(
+                                            role="user",
+                                            parts=[types.Part(text=str(payload))],
+                                        ),
+                                        turn_complete=True,
+                                    )
+
+                    async def downlink() -> None:
+                        heard = ""
+                        async for response in session.receive():
+                            tool_call = getattr(response, "tool_call", None)
+                            if tool_call:
+                                await handle_tool_call(tool_call)
+
+                            server_content = getattr(response, "server_content", None)
+                            if server_content is None:
+                                continue
+
+                            input_tx = getattr(
+                                server_content, "input_transcription", None
+                            )
+                            if input_tx and input_tx.text:
+                                heard += input_tx.text
+                                await websocket.send_json(
+                                    {
+                                        "type": "transcript",
+                                        "text": heard.strip(),
+                                        "final": False,
+                                    }
+                                )
+
+                            if getattr(server_content, "turn_complete", False):
+                                if heard.strip():
+                                    await websocket.send_json(
+                                        {
+                                            "type": "transcript",
+                                            "text": heard.strip(),
+                                            "final": True,
+                                        }
+                                    )
+                                heard = ""
+
+                    up = asyncio.create_task(uplink(), name="live-uplink")
+                    down = asyncio.create_task(downlink(), name="live-downlink")
+                    done, pending = await asyncio.wait(
+                        {up, down}, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for t in pending:
+                        t.cancel()
+                    for t in done:
+                        exc = t.exception()
+                        if exc:
+                            raise exc
+                    raise RuntimeError("Live session ended")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                attempt += 1
+                log.warning(
+                    "Live session dropped (%s); reconnecting (attempt %s)",
+                    exc,
+                    attempt,
+                )
+                try:
+                    await websocket.send_json(
+                        {"type": "status", "message": "gemini-reconnecting"}
+                    )
+                except Exception:  # noqa: BLE001
+                    return
+                kept_text: list[tuple[str, bytes | str]] = []
+                while not inbound.empty():
+                    try:
+                        kind, payload = inbound.get_nowait()
+                        if kind == "text":
+                            kept_text.append((kind, payload))
+                    except asyncio.QueueEmpty:
+                        break
+                for item in kept_text:
+                    try:
+                        inbound.put_nowait(item)
+                    except asyncio.QueueFull:
+                        break
+                await asyncio.sleep(min(1.2 * attempt, 6))
+
+    live_task = asyncio.create_task(run_live_session())
     try:
         await browser_reader()
     except WebSocketDisconnect:
-        log.info("Client disconnected; analysis session closed.")
+        log.info("Client disconnected; Gemini Live session closed.")
     except Exception:  # noqa: BLE001
-        log.exception("Analysis session error")
+        log.exception("Gemini Live proxy error")
         try:
             await websocket.send_json(
-                {"type": "error", "message": "Analysis session failed; see server logs."}
+                {
+                    "type": "error",
+                    "message": "Gemini Live session failed; see server logs.",
+                }
             )
             await websocket.close()
         except Exception:  # noqa: BLE001
             pass
     finally:
         stop.set()
-        worker.cancel()
+        live_task.cancel()
         try:
-            await worker
+            await live_task
         except (asyncio.CancelledError, Exception):  # noqa: BLE001
             pass
 
