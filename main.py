@@ -26,9 +26,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 log = logging.getLogger("scam-shield")
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-# gemini-2.0-flash-live-001 is the current GA Live API model; override via .env
-# if a newer native-audio live model is available on your key.
-GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-2.0-flash-live-001")
+# Live API models are all native-audio now (no TEXT response modality), so the
+# live session is used only to transcribe call audio; risk analysis happens in
+# a separate text model via generateContent.
+GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-latest")
+GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-flash-latest")
 
 SYSTEM_INSTRUCTION = """\
 You are a real-time fraud detection assistant silently listening to a live phone/video call. You are NOT a participant — do not speak to anyone on the call. Your only job is to analyze the conversation for signs of a 'digital arrest' scam, a common fraud in India where callers impersonate police/CBI/ED/Customs/RBI officials and coerce victims into transferring money.
@@ -42,7 +44,7 @@ Watch for these signals:
 - Urgency and fear-based pressure ("your account will be frozen", "you'll be arrested in 10 minutes")
 - Fake case numbers, parcel/courier/drug seizure stories, Aadhaar misuse claims
 
-After each audio segment or text the user spoke, respond ONLY with a JSON object in this exact schema, no other text:
+You will be given the transcript of the call so far. Respond ONLY with a JSON object in this exact schema, no other text:
 {
   "risk_score": <integer 0-100>,
   "signals_detected": [<array of short strings>],
@@ -109,6 +111,14 @@ def _extract_risk_json(text: str):
 
 @app.websocket("/ws/analyze")
 async def ws_analyze(websocket: WebSocket) -> None:
+    """Per-call analysis pipeline.
+
+    Current Live API models are native-audio only (no TEXT response modality),
+    so the Live session is used purely to transcribe incoming call audio.
+    Each completed utterance is appended to a rolling transcript, which is
+    scored by a regular text model (generateContent, JSON output). Demo-mode
+    text lines go straight to the text model without touching the Live session.
+    """
     await websocket.accept()
 
     if not GEMINI_API_KEY:
@@ -123,78 +133,132 @@ async def ws_analyze(websocket: WebSocket) -> None:
     from google.genai import types
 
     client = genai.Client(api_key=GEMINI_API_KEY)
-    config = types.LiveConnectConfig(
-        response_modalities=["TEXT"],
-        system_instruction=types.Content(parts=[types.Part(text=SYSTEM_INSTRUCTION)]),
+
+    transcript: list[str] = []
+    analysis_lock = asyncio.Lock()
+
+    async def analyze_transcript() -> None:
+        # Serialized so responses reach the browser in order; keeps only the
+        # most recent lines to bound prompt size on long calls.
+        convo = "\n".join(transcript[-40:])
+        async with analysis_lock:
+            response = await client.aio.models.generate_content(
+                model=GEMINI_TEXT_MODEL,
+                contents=f"Call transcript so far:\n{convo}",
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    response_mime_type="application/json",
+                ),
+            )
+        text = response.text or ""
+        risk = _extract_risk_json(text)
+        if risk is not None:
+            await websocket.send_json({"type": "risk", "data": risk})
+        else:
+            log.warning("Unparseable Gemini response: %r", text[:300])
+            await websocket.send_json({"type": "parse_error", "raw": text[:300]})
+
+    def schedule_analysis() -> None:
+        # Fire-and-forget so audio/text frames keep flowing during the ~2-4 s
+        # generateContent round-trip; the lock above serializes the calls.
+        task = asyncio.create_task(analyze_transcript())
+        task.add_done_callback(
+            lambda t: t.exception()
+            and log.warning("Risk analysis failed: %s", t.exception())
+        )
+
+    def handle_text_frame(raw: str) -> None:
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+        if payload.get("type") == "text" and payload.get("text"):
+            transcript.append(str(payload["text"]))
+            schedule_analysis()
+
+    async def text_only_loop() -> None:
+        """Fallback when the Live session is unavailable: demo-mode lines and
+        browser speech captures still get risk-scored; audio is ignored."""
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect(message.get("code", 1000))
+            if message.get("text"):
+                handle_text_frame(message["text"])
+
+    live_config = types.LiveConnectConfig(
+        response_modalities=["AUDIO"],
+        system_instruction=types.Content(
+            parts=[
+                types.Part(
+                    text="You are a silent call monitor. Never engage with the "
+                    "conversation. Reply with only the word: ok."
+                )
+            ]
+        ),
+        input_audio_transcription=types.AudioTranscriptionConfig(),
     )
 
     try:
-        async with client.aio.live.connect(model=GEMINI_LIVE_MODEL, config=config) as session:
+        try:
+            async with client.aio.live.connect(
+                model=GEMINI_LIVE_MODEL, config=live_config
+            ) as session:
+                await websocket.send_json({"type": "status", "message": "gemini-session-open"})
+
+                async def browser_to_gemini() -> None:
+                    while True:
+                        message = await websocket.receive()
+                        if message.get("type") == "websocket.disconnect":
+                            raise WebSocketDisconnect(message.get("code", 1000))
+                        if message.get("bytes") is not None:
+                            # Binary frames are raw PCM16 mono @ 16 kHz from the
+                            # browser-side audio tap.
+                            await session.send_realtime_input(
+                                audio=types.Blob(
+                                    data=message["bytes"], mime_type="audio/pcm;rate=16000"
+                                )
+                            )
+                        elif message.get("text"):
+                            handle_text_frame(message["text"])
+
+                async def gemini_to_browser() -> None:
+                    # We only consume the input transcription (what was said on
+                    # the call); the model's own audio reply is discarded.
+                    heard = ""
+                    async for response in session.receive():
+                        server_content = getattr(response, "server_content", None)
+                        if server_content is None:
+                            continue
+                        input_tx = getattr(server_content, "input_transcription", None)
+                        if input_tx and input_tx.text:
+                            heard += input_tx.text
+                        if getattr(server_content, "turn_complete", False) and heard.strip():
+                            transcript.append(heard.strip())
+                            heard = ""
+                            schedule_analysis()
+
+                uplink = asyncio.create_task(browser_to_gemini())
+                downlink = asyncio.create_task(gemini_to_browser())
+                done, pending = await asyncio.wait(
+                    {uplink, downlink}, return_when=asyncio.FIRST_EXCEPTION
+                )
+                for task in pending:
+                    task.cancel()
+                for task in done:
+                    exc = task.exception()
+                    if exc and not isinstance(exc, WebSocketDisconnect):
+                        raise exc
+        except WebSocketDisconnect:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("Live session failed; falling back to text-only analysis")
             await websocket.send_json({"type": "status", "message": "gemini-session-open"})
-
-            async def browser_to_gemini() -> None:
-                while True:
-                    message = await websocket.receive()
-                    if message.get("type") == "websocket.disconnect":
-                        raise WebSocketDisconnect(message.get("code", 1000))
-                    if message.get("bytes") is not None:
-                        # Binary frames are raw PCM16 mono @ 16 kHz from the
-                        # browser-side audio tap.
-                        await session.send_realtime_input(
-                            audio=types.Blob(
-                                data=message["bytes"], mime_type="audio/pcm;rate=16000"
-                            )
-                        )
-                    elif message.get("text"):
-                        try:
-                            payload = json.loads(message["text"])
-                        except json.JSONDecodeError:
-                            continue
-                        if payload.get("type") == "text" and payload.get("text"):
-                            # Demo-mode transcript line: send as a complete turn
-                            # so the model responds immediately.
-                            await session.send_client_content(
-                                turns=types.Content(
-                                    role="user",
-                                    parts=[types.Part(text=payload["text"])],
-                                ),
-                                turn_complete=True,
-                            )
-
-            async def gemini_to_browser() -> None:
-                buffer = ""
-                async for response in session.receive():
-                    if response.text:
-                        buffer += response.text
-                    server_content = getattr(response, "server_content", None)
-                    if server_content and getattr(server_content, "turn_complete", False):
-                        text, buffer = buffer, ""
-                        if not text.strip():
-                            continue
-                        risk = _extract_risk_json(text)
-                        if risk is not None:
-                            await websocket.send_json({"type": "risk", "data": risk})
-                        else:
-                            log.warning("Unparseable Gemini response: %r", text[:300])
-                            await websocket.send_json(
-                                {"type": "parse_error", "raw": text[:300]}
-                            )
-
-            uplink = asyncio.create_task(browser_to_gemini())
-            downlink = asyncio.create_task(gemini_to_browser())
-            done, pending = await asyncio.wait(
-                {uplink, downlink}, return_when=asyncio.FIRST_EXCEPTION
-            )
-            for task in pending:
-                task.cancel()
-            for task in done:
-                exc = task.exception()
-                if exc and not isinstance(exc, WebSocketDisconnect):
-                    raise exc
+            await text_only_loop()
     except WebSocketDisconnect:
         log.info("Client disconnected; Gemini session closed.")
     except Exception:  # noqa: BLE001 — never crash the server on one session
-        log.exception("Gemini Live session error")
+        log.exception("Gemini session error")
         try:
             await websocket.send_json(
                 {"type": "error", "message": "Gemini session failed; see server logs."}
